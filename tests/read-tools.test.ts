@@ -134,7 +134,9 @@ describe('band_list_posts', () => {
       comment_count: 0,
       emotion_count: 2,
       created_at: iso(1794093600000),
-      attachments: { file: 1 },
+      attachments: {
+        files: [{ file_id: 100017, title: 'sample title 13', extension: 'sample extension 19', file_size: 100018, expires_at: iso(1794046800000) }],
+      },
     });
     expect(p.next_cursor).toBe(encodeCursor({ after: '5', limit: '20' }));
   });
@@ -181,7 +183,7 @@ describe('band_get_post', () => {
       author: 'sample name 16',
       content: 'sample content 7',
       read_count: 27,
-      attachments: { file: 1 },
+      attachments: { files: [{ file_id: 100004, title: 'sample title 1', extension: 'sample extension 6', file_size: 100005 }] },
       web_url: 'https://example.invalid/web_url',
     });
     expect(p.comments).toEqual([
@@ -221,6 +223,15 @@ describe('band_list_comments', () => {
     expect(untrustedPayload<Any>(next.result).items[0].comment_id).toBe(1);
     const empty = await call(registerPostTools, 'band_list_comments', { band_no: 9, post_no: 5 }, [ok({})]);
     expect(untrustedPayload(empty.result)).toEqual({ comments: [] });
+  });
+  it('a comment with a file lists it with the file_id to download; an id-less file object is ignored', async () => {
+    const env = fixture('comments') as Any;
+    env.result_data.items[0].file = { id: 77, title: 'form.pdf', file_size: 12, expires_at: 2_147_483_647_000 };
+    env.result_data.items.push({ ...env.result_data.items[0], comment_id: 2, file: {} });
+    const { result } = await call(registerPostTools, 'band_list_comments', { band_no: 9, post_no: 5 }, [env]);
+    const p = untrustedPayload<Any>(result);
+    expect(p.comments[0].file).toEqual({ file_id: 77, title: 'form.pdf', file_size: 12 });
+    expect(p.comments[1].file).toBeUndefined();
   });
 });
 

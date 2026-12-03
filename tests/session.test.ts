@@ -40,6 +40,7 @@ describe('BandSession', () => {
     const info = await session.get();
     expect(info).toEqual({
       cookie: `band_session=${jwt}; ai=aa; BBC=bb`,
+      token: jwt,
       secretKey: SECRET,
       isJwt: true,
       clockSkewMs: 5000,

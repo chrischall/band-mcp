@@ -8,8 +8,9 @@ import type { BandClient } from '../client.js';
 import { ENDPOINTS } from '../endpoints.js';
 import { LOOKUP, familyMeta } from './hints.js';
 import {
-  attachmentCounts,
   authorName,
+  compactAttachments,
+  compactFile,
   bandNoParam,
   bandView,
   cursorParam,
@@ -23,7 +24,7 @@ import {
   type Rec,
 } from './shared.js';
 
-/** One post, compact: markup stripped, author by name, attachment counts. */
+/** One post, compact: markup stripped, author by name, attached files and photos listed. */
 export function compactPost(p: Rec): Rec {
   return prune({
     post_no: p.post_no,
@@ -35,7 +36,7 @@ export function compactPost(p: Rec): Rec {
     comment_count: p.comment_count,
     emotion_count: p.emotion_count,
     read_count: p.read_count,
-    attachments: attachmentCounts(p.attachment),
+    attachments: compactAttachments(p.attachment),
     web_url: p.web_url,
   });
 }
@@ -48,6 +49,8 @@ export function compactComment(c: Rec): Rec {
     body: stripMarkup(c.body),
     created_at: c.created_at,
     photo_count: Array.isArray(c.photos) && c.photos.length > 0 ? c.photos.length : undefined,
+    // A comment carries at most one file: download it with band_download_file + comment_id.
+    file: typeof c.file === 'object' && c.file !== null && (c.file as Rec).id !== undefined ? compactFile(c.file as Rec) : undefined,
   });
 }
 
@@ -71,8 +74,8 @@ export function registerPostTools(server: McpServer, client: BandClient): void {
     'band_list_posts',
     {
       description:
-        "Read a BAND group's feed, newest first: posts (author, text, comment and reaction counts, attachments) and " +
-        'band announcements. Pages with next_cursor. ' +
+        "Read a BAND group's feed, newest first: posts (author, text, comment and reaction counts, attached files " +
+        'and photos) and band announcements. Each file carries the file_id band_download_file takes. Pages with next_cursor. ' +
         UNTRUSTED_DESCRIPTION_SUFFIX,
       annotations: toolAnnotations({ title: 'Read band posts', readOnly: true, openWorld: true }),
       _meta: familyMeta('whats-new', { aliases: ['band posts', 'band feed', 'group posts'] }),
@@ -80,7 +83,7 @@ export function registerPostTools(server: McpServer, client: BandClient): void {
         band_no: bandNoParam,
         include_announcements: z.boolean().default(true).describe('Include band announcements alongside posts (default true).'),
         cursor: cursorParam,
-        view: bandView('compact strips inline markup and keeps counts; full keeps every field (photos, files, emotions).'),
+        view: bandView('compact strips inline markup, keeps counts and lists files (file_id, title) and photos; full keeps every field.'),
       }),
     },
     async ({ band_no, include_announcements, cursor, view }) => {
@@ -100,7 +103,8 @@ export function registerPostTools(server: McpServer, client: BandClient): void {
     'band_get_post',
     {
       description:
-        'Read one BAND post in full — its text, author, read count and attachments — and, by default, its comments. ' +
+        'Read one BAND post in full — its text, author, read count and attached files (with the file_id ' +
+        'band_download_file takes) — and, by default, its comments (a comment file shows the same way). ' +
         UNTRUSTED_DESCRIPTION_SUFFIX,
       annotations: toolAnnotations({ title: 'Read a band post', readOnly: true, openWorld: true }),
       _meta: LOOKUP,
@@ -108,7 +112,7 @@ export function registerPostTools(server: McpServer, client: BandClient): void {
         band_no: bandNoParam,
         post_no: postNoParam,
         include_comments: z.boolean().default(true).describe('Also read the first page of comments (default true).'),
-        view: bandView('compact strips markup and summarizes attachments; full keeps every field of the post and comments.'),
+        view: bandView('compact strips markup and lists files (file_id, title, size) and photos; full keeps every field of the post and comments.'),
       }),
     },
     async ({ band_no, post_no, include_comments, view }) => {

@@ -48,13 +48,16 @@ const EXPECTED_INTENT: Record<string, string> = {
   band_get_event: 'lookup',
   band_list_chats: 'lookup',
   band_get_chat: 'lookup',
+  band_get_chat_messages: 'lookup',
+  band_list_files: 'lookup',
+  band_download_file: 'lookup',
   band_whats_new: 'whats-new',
   band_create_post: 'send',
   band_create_comment: 'send',
 };
 
 describe('tool annotations', () => {
-  it('registers the read surface and the two writes', async () => {
+  it('registers the read surface, the download and the two writes', async () => {
     const names = (await listed()).map((t) => t.name).sort();
     expect(names).toEqual([...Object.keys(EXPECTED_INTENT), 'band_healthcheck'].sort());
   });
@@ -98,6 +101,14 @@ describe('tool annotations', () => {
   it('band_list_events names its own date arguments in `when`', async () => {
     const t = (await listed()).find((x) => x.name === 'band_list_events')!;
     expect(t._meta?.mint?.when).toEqual({ start: 'from', end: 'to' });
+  });
+});
+
+describe('band_download_file', () => {
+  it('writes only a local file: not read-only, never destructive (it never overwrites)', async () => {
+    const t = (await listed()).find((x) => x.name === 'band_download_file')!;
+    expect(t.annotations?.readOnlyHint).toBe(false);
+    expect(t.annotations?.destructiveHint).toBe(false);
   });
 });
 

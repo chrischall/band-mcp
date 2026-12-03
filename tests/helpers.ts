@@ -3,6 +3,7 @@ import { expect } from 'vitest';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
 import { API_BASE, BandClient } from '../src/client.js';
+import type { OpenChatSocket } from '../src/chat.js';
 // Shared test fixtures. No real credential: fake JWTs are unsigned base64url
 // JSON with a dummy signature segment, and the secret is made up.
 
@@ -71,19 +72,35 @@ export interface SentRequest {
 export async function toolHarness(
   register: (server: McpServer, client: BandClient) => void,
   script: unknown[],
-  opts: { env?: Record<string, string | undefined>; now?: number; cookies?: () => Promise<Record<string, string>> } = {},
-): Promise<{ harness: TestHarness; sent: SentRequest[]; client: BandClient; jwt: string }> {
+  opts: {
+    env?: Record<string, string | undefined>;
+    now?: number;
+    cookies?: () => Promise<Record<string, string>>;
+    /** Responses for non-API URLs (signed file links), by URL without its query. */
+    files?: Record<string, () => Response>;
+    openChatSocket?: OpenChatSocket;
+  } = {},
+): Promise<{ harness: TestHarness; sent: SentRequest[]; client: BandClient; jwt: string; downloads: string[] }> {
   const jwt = bandSessionJwt();
   const queue = [...script];
   const sent: SentRequest[] = [];
+  const downloads: string[] = [];
   const client = new BandClient({
     readCookies: opts.cookies ?? (async () => ({ band_session: jwt, di: 'device-cookie-value' })),
     fetchGetKey: async (t) => getKeyBody({ t, timeCorrection: opts.now ?? NOW_MS }),
     now: () => opts.now ?? NOW_MS,
     env: opts.env ?? { MCP_USER_TZ: 'America/New_York' },
-    fetchImpl: (async (url: string, init: RequestInit) => {
+    ...(opts.openChatSocket ? { openChatSocket: opts.openChatSocket } : {}),
+    fetchImpl: (async (url: string, init: RequestInit = {}) => {
       const u = new URL(String(url));
-      expect(`${u.origin}`).toBe(API_BASE);
+      if (u.origin !== API_BASE) {
+        // A signed file link: never sent with the session's headers.
+        expect(init.headers).toBeUndefined();
+        const file = opts.files?.[`${u.origin}${u.pathname}`];
+        if (!file) throw new Error(`unexpected download ${u.origin}${u.pathname}`);
+        downloads.push(String(url));
+        return file();
+      }
       const md = (init.headers as Record<string, string> | undefined)?.md;
       sent.push({
         method: String(init.method),
@@ -99,7 +116,7 @@ export async function toolHarness(
     }) as unknown as typeof fetch,
   });
   const harness = await createTestHarness((server) => register(server, client));
-  return { harness, sent, client, jwt };
+  return { harness, sent, client, jwt, downloads };
 }
 
 /** The first text block of a tool result. */

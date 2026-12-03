@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { McpToolError } from '@chrischall/mcp-utils';
 import {
-  attachmentCounts,
+  compactAttachments,
+  compactFile,
   authorName,
   decodeCursor,
   encodeCursor,
@@ -88,14 +89,68 @@ describe('dates', () => {
 });
 
 describe('small projections', () => {
-  it('authorName, prune, attachmentCounts', () => {
+  it('authorName, prune', () => {
     expect(authorName({ name: 'A' })).toBe('A');
     expect(authorName(undefined)).toBeUndefined();
     expect(prune({ a: 1, b: undefined, c: null, d: false, e: 0 })).toEqual({ a: 1, d: false, e: 0 });
-    // feed shape (arrays) and get_post shape (keyed objects) both count
-    expect(attachmentCounts({ photo: [{}, {}], file: { a: {}, b: {} }, video: {}, dropbox_file: [] })).toEqual({ photo: 2, file: 2 });
-    expect(attachmentCounts({ video: [] })).toBeUndefined();
-    expect(attachmentCounts(undefined)).toBeUndefined();
-    expect(attachmentCounts({ photo: 'x' })).toBeUndefined();
+  });
+});
+
+describe('compactFile', () => {
+  it('keeps the download handle and the metadata, by either id key', () => {
+    expect(compactFile({ id: 7, title: 'a.pdf', extension: 'pdf', file_size: 10, is_restricted: false, origin: 'post' })).toEqual({
+      file_id: 7,
+      title: 'a.pdf',
+      extension: 'pdf',
+      file_size: 10,
+    });
+    // get_files spells it file_id / file_name
+    expect(compactFile({ file_id: 8, file_name: 'b.doc', extension: 'doc' })).toEqual({ file_id: 8, title: 'b.doc', extension: 'doc' });
+  });
+
+  it('flags a restricted file and shows a real expiry, but not the never-expires sentinel', () => {
+    expect(compactFile({ id: 1, title: 'x', is_restricted: true, expires_at: '2026-12-01T00:00:00.000Z' })).toEqual({
+      file_id: 1,
+      title: 'x',
+      restricted: true,
+      expires_at: '2026-12-01T00:00:00.000Z',
+    });
+    expect(compactFile({ id: 1, title: 'x', expires_at: 2_147_483_647_000 })).toEqual({ file_id: 1, title: 'x' });
+    expect(compactFile({ id: 1, title: 'x', expires_at: new Date(2_147_483_647_000).toISOString() })).toEqual({ file_id: 1, title: 'x' });
+    expect(compactFile({ id: 1, title: 'x', expires_at: 1_794_000_000_000 })).toEqual({
+      file_id: 1,
+      title: 'x',
+      expires_at: new Date(1_794_000_000_000).toISOString(),
+    });
+  });
+});
+
+describe('compactAttachments', () => {
+  it('lists files and photos from the feed shape (arrays); other kinds are counted', () => {
+    expect(
+      compactAttachments({
+        file: [{ id: 1, title: 'a.pdf', extension: 'pdf', file_size: 3 }],
+        photo: [{ photo_no: 11, photo_url: 'https://example.invalid/p.jpg', width: 1 }, { photo_no: 12 }],
+        video: [{}],
+        dropbox_file: [],
+      }),
+    ).toEqual({
+      files: [{ file_id: 1, title: 'a.pdf', extension: 'pdf', file_size: 3 }],
+      photos: [{ photo_no: 11, url: 'https://example.invalid/p.jpg' }, { photo_no: 12 }],
+      video: 1,
+    });
+  });
+
+  it('reads the get_post shape (objects keyed by id) too', () => {
+    expect(compactAttachments({ file: { 5: { id: 5, title: 'b' } }, photo: {}, external_file: { x: {} } })).toEqual({
+      files: [{ file_id: 5, title: 'b' }],
+      external_file: 1,
+    });
+  });
+
+  it('nothing attached → undefined; junk entries are skipped', () => {
+    expect(compactAttachments({ video: [] })).toBeUndefined();
+    expect(compactAttachments(undefined)).toBeUndefined();
+    expect(compactAttachments({ file: [null, 'x'], photo: 3 })).toBeUndefined();
   });
 });

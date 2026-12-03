@@ -8,8 +8,8 @@ slug: band
 # `bridge: true` and `bridgePortEnv: BAND_WS_PORT` — none of which this
 # manifest can express (they are registration fields, set over the control API).
 summary: >-
-  Read your BAND groups — bands, posts, comments, notices, calendar events,
-  members and chats — and post or comment with confirmation. Signs in through
+  Read your BAND groups — posts, events, members and chat history — download
+  files or read a PDF's text, and post or comment with confirmation. Signs in through
   your logged-in band.us browser tab.
 examples:
   - prompt: What's new in my BAND groups since I last checked?
@@ -18,6 +18,10 @@ examples:
     note: Lists calendar events in a date range.
   - prompt: Summarize the comments on the latest announcement in my band.
     note: Read-only; reads the post and its comments.
+  - prompt: What does the fee schedule PDF on my band's first post say about payments?
+    note: Read-only; reads the PDF's text without saving it.
+  - prompt: What did the director say in our band chat about paying in installments?
+    note: Read-only; reads the chat history.
   - prompt: Post a reminder to my band that practice moves to 6pm on Thursday.
     note: Writes a post; shows a preview and waits for your confirmation.
   - prompt: Comment on the latest band post that I can bring snacks.
@@ -35,6 +39,13 @@ env:
       Your IANA time zone (e.g. America/New_York), sent to BAND as the device
       time zone and used for default event date ranges. Unset, a hosted server
       uses the system zone (UTC).
+  - name: BAND_OUTPUT_DIR
+    required: false
+    help: >-
+      Where band_download_file saves files on a local install (default
+      ~/Downloads/band-mcp). It never overwrites: a second copy is saved as
+      "name (1).ext". A hosted server ignores it and returns a signed
+      download link instead.
   - name: BAND_DEBUG
     required: false
     help: >-
@@ -60,9 +71,15 @@ state:
     keeps the fetchproxy identity under $HOME/.fetchproxy so the browser
     pairing survives restarts; without it every cold start asks the user to
     re-pair
-# The server process dials only the BAND API host. auth.band.us (signing key)
-# and www.band.us (cookies) are reached only by the user's browser over the
-# bridge, never by this process.
+# The server process dials the BAND API host, BAND's file host (signed
+# download links) and its chat session servers (chat history).
+# auth.band.us (signing key) and www.band.us (cookies) are reached only by the
+# user's browser over the bridge, never by this process.
 egress:
   allow:
     - api-us.band.us
+    - cloudstorage.naver.com
+    - chat-kr-ss1.band.us
+    - chat-kr-ss2.band.us
+    - chat-kr-ss3.band.us
+    - chat-kr-ss4.band.us

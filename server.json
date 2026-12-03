@@ -29,6 +29,12 @@
           "format": "string"
         },
         {
+          "name": "BAND_OUTPUT_DIR",
+          "description": "Where band_download_file saves files (default ~/Downloads/band-mcp); never overwrites, a second copy is saved as \"name (1).ext\".",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "BAND_DEBUG",
           "description": "Truthy logs the fetchproxy bridge's role and lifecycle to stderr.",
           "isRequired": false,

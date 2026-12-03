@@ -1,8 +1,10 @@
 # band-mcp
 
 Unofficial BAND (band.us) MCP (`@chrischall/band-mcp`): bands, posts,
-comments, notices, calendar events, members and chats; writes are
-`band_create_post` and `band_create_comment` only, both confirm-gated.
+comments, notices, calendar events, members, chats and chat history, and
+file downloads; writes to BAND are `band_create_post` and
+`band_create_comment` only, both confirm-gated (`band_download_file` writes
+only a local file, never overwriting).
 stdio transport, tool prefix `band_`.
 
 ## Commands
@@ -23,6 +25,11 @@ npm run test:coverage  # 100% thresholds, run by CI
 - Never call `auth.band.us/_auth/refresh.jsonp` from Node: rotating the token
   could sign the browser out. The browser renews its own session.
 - No cookie or secret value may appear in an error, result or log.
+- File downloads (`client.download`) fetch BAND's signed, short-lived link
+  with NO session headers; never add them, and never print the link's query.
+- Chat history (`src/chat.ts`) is a WebSocket to BAND's chat server,
+  authenticated with the `band_session` JWT. Read-only: never send cmd 3004
+  (ack — marks messages read) or any send command.
 
 ## Layout
 
@@ -45,5 +52,5 @@ npm run test:coverage  # 100% thresholds, run by CI
 - The repo is public: no real band names, member names or ids anywhere —
   fixtures use placeholder values.
 - Out of scope, by decision: RSVP writes, and any write beyond create post /
-  create comment. Chat history is not available on this API.
+  create comment (sending chat messages included).
 - Tests make no network calls.

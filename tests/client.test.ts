@@ -6,6 +6,9 @@ import { AKEY, API_BASE, BandApiError, BandClient, tzOffsetMs } from '../src/cli
 import { BandSessionError } from '../src/session.js';
 import type { SessionCookies } from '../src/transport.js';
 import { NOW_MS, SECRET, bandSessionJwt, getKeyBody, rejectionOf } from './helpers.js';
+import { bounds, fakeSocket, msg } from './chat-fakes.js';
+import type { OpenChatSocket } from '../src/chat.js';
+import { MAX_DOWNLOAD_BYTES } from '../src/client.js';
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const ok = (data: unknown) => ({ result_code: 1, result_data: data });
@@ -17,7 +20,12 @@ interface Sent {
 
 function clientWith(
   script: Array<unknown | Response | Error>,
-  opts: { cookies?: () => Promise<SessionCookies>; getKey?: (t: number) => Promise<string>; env?: Record<string, string | undefined> } = {},
+  opts: {
+    cookies?: () => Promise<SessionCookies>;
+    getKey?: (t: number) => Promise<string>;
+    env?: Record<string, string | undefined>;
+    openChatSocket?: OpenChatSocket;
+  } = {},
 ) {
   const jwt = bandSessionJwt();
   const queue = [...script];
@@ -29,6 +37,7 @@ function clientWith(
     fetchGetKey,
     now: () => NOW_MS,
     env: opts.env ?? { MCP_USER_TZ: 'America/New_York' },
+    ...(opts.openChatSocket ? { openChatSocket: opts.openChatSocket } : {}),
     fetchImpl: (async (url: string, init: RequestInit) => {
       sent.push({ url: String(url), init });
       if (queue.length === 0) throw new Error('unexpected fetch');
@@ -291,5 +300,149 @@ describe('BandClient defaults', () => {
     const { client } = clientWith([timeout]);
     const err = await rejectionOf<McpToolError>(client.get('/x'));
     expect(err.kind).toBe('timeout');
+  });
+});
+
+describe('BandClient.download', () => {
+  const FILE_URL = 'https://files.example.invalid/k/band/a_b.pdf/1/My+Form.pdf?tc=signed';
+
+  it('fetches the signed URL with NO session headers and reads the bytes, type and file name', async () => {
+    const pdf = Buffer.from('%PDF-1.4 hello');
+    const res = new Response(pdf, {
+      status: 200,
+      headers: {
+        'content-type': 'application/pdf; charset=utf-8',
+        'content-disposition': "attachment; filename=\"My%20Form.pdf\"; filename*=UTF-8''My%20Form%20%C3%A9.pdf",
+      },
+    });
+    const { client, sent, readCookies } = clientWith([res]);
+    const got = await client.download(FILE_URL);
+    expect(Buffer.from(got.bytes).toString()).toBe('%PDF-1.4 hello');
+    expect(got.contentType).toBe('application/pdf');
+    expect(got.fileName).toBe('My Form é.pdf');
+    expect(sent[0]!.url).toBe(FILE_URL);
+    expect(sent[0]!.init.headers).toBeUndefined();
+    expect(readCookies).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the plain filename, then to none; a missing type is undefined', async () => {
+    const plain = clientWith([new Response('x', { headers: { 'content-disposition': 'attachment; filename="a b.txt"' } })]);
+    expect((await plain.client.download(FILE_URL)).fileName).toBe('a b.txt');
+    const bare = clientWith([new Response(new Uint8Array([1]), { headers: {} })]);
+    const got = await bare.client.download(FILE_URL);
+    expect(got.fileName).toBeUndefined();
+    expect(got.contentType).toBeUndefined();
+    const empty = clientWith([new Response('x', { headers: { 'content-disposition': 'attachment; filename=""' } })]);
+    expect((await empty.client.download(FILE_URL)).fileName).toBeUndefined();
+    const bad = clientWith([new Response('x', { headers: { 'content-disposition': "attachment; filename*=UTF-8''%E0%A4%A" } })]);
+    expect((await bad.client.download(FILE_URL)).fileName).toBeUndefined();
+  });
+
+  it('refuses a non-https URL before fetching', async () => {
+    const { client, sent } = clientWith([]);
+    const err = await rejectionOf<McpToolError>(client.download('http://files.example.invalid/a.pdf'));
+    expect(err.message).toMatch(/https/);
+    expect(sent).toHaveLength(0);
+    expect((await rejectionOf(client.download('not a url'))).message).toMatch(/https/);
+  });
+
+  it('a refused link (401/403/404/410) says it expired or is gone; other statuses are plain HTTP errors', async () => {
+    for (const status of [401, 403, 404, 410]) {
+      const { client } = clientWith([new Response('', { status })]);
+      const err = await rejectionOf<McpToolError>(client.download(FILE_URL));
+      expect(err.message).toMatch(new RegExp(`HTTP ${status}.*expired or the file is no longer available`));
+      expect(err.message).not.toContain('tc=signed');
+    }
+    const { client } = clientWith([new Response('', { status: 502 })]);
+    const err = await rejectionOf<McpToolError>(client.download(FILE_URL));
+    expect(err.message).toMatch(/HTTP 502/);
+    expect(err.message).not.toContain('tc=signed');
+  });
+
+  it('caps the size by Content-Length and by the bytes actually read', async () => {
+    const big = clientWith([new Response('x', { headers: { 'content-length': String(MAX_DOWNLOAD_BYTES + 1) } })]);
+    expect((await rejectionOf<McpToolError>(big.client.download(FILE_URL))).message).toMatch(/over the .* cap/);
+    const sneaky = clientWith([new Response(new Uint8Array(11))]);
+    expect((await rejectionOf<McpToolError>(sneaky.client.download(FILE_URL, { maxBytes: 10 }))).message).toMatch(/over the 10-byte cap/);
+  });
+
+  it('a network failure is a transport error without the signed query', async () => {
+    const { client } = clientWith([new Error(`connect ECONNREFUSED ${FILE_URL}`)]);
+    const err = await rejectionOf<McpToolError>(client.download(FILE_URL));
+    expect(err.message).toMatch(/Could not download the file/);
+    expect(err.message).not.toContain('tc=signed');
+    expect(err.kind).toBe('transport');
+    const slow = clientWith([new DOMException('The operation timed out.', 'TimeoutError')]);
+    expect((await rejectionOf<McpToolError>(slow.client.download(FILE_URL))).kind).toBe('timeout');
+  });
+});
+
+describe('BandClient.chatHistory', () => {
+  const withUser = async () => ({ band_session: bandSessionJwt(86_400, { userNo: 4242 }) });
+
+  it('reads a page over the chat socket with the session JWT, user and zone', async () => {
+    const s = fakeSocket({ script: { 5003: bounds(1, 3) }, messages: [msg(1), msg(2), msg(3)] });
+    const { client } = clientWith([], { cookies: withUser, openChatSocket: s.open });
+    const page = await client.chatHistory('CHAN1', { limit: 2 });
+    expect(page.messages.map((m) => m.messageNo)).toEqual([2, 3]);
+    const older = await client.chatHistory('CHAN1', { limit: 2, before: 2 });
+    expect(older.messages.map((m) => m.messageNo)).toEqual([1]);
+    const connect = s.sent[0]!;
+    expect(s.sent.filter((r) => r.cmd === 100)).toHaveLength(2); // one socket per call
+    expect(connect.bdy.uno).toBe(4242);
+    expect(connect.bdy.timezone).toBe('America/New_York');
+    const token = (JSON.parse(connect.bdy.accTkn as string) as { authTokenValue: string }).authTokenValue;
+    expect(token).toBe((await client.session.get()).token);
+  });
+
+  it('a session without a userNo claim cannot open the chat', async () => {
+    const s = fakeSocket();
+    const { client } = clientWith([], { openChatSocket: s.open });
+    const err = await rejectionOf<McpToolError>(client.chatHistory('CHAN1', { limit: 2 }));
+    expect(err.message).toMatch(/user number/);
+    expect(s.urls).toHaveLength(0);
+  });
+
+  it('a refused handshake on a cached session re-lifts once and retries', async () => {
+    const s = fakeSocket({ script: { 100: [{ retCode: 102, retMsg: 'SS: illegal request' }], 5003: bounds(1, 1) }, messages: [msg(1)] });
+    const { client, readCookies } = clientWith([], { cookies: withUser, openChatSocket: s.open });
+    await client.session.get(); // cached before the call
+    const page = await client.chatHistory('CHAN1', { limit: 5 });
+    expect(page.messages).toHaveLength(1);
+    expect(readCookies).toHaveBeenCalledTimes(2);
+    expect(s.urls).toHaveLength(2);
+  });
+
+  it('refused twice → a session error with the renew hint; a fresh session is not re-lifted', async () => {
+    const refuse = { retCode: 102, retMsg: 'SS: illegal request' };
+    const twice = fakeSocket({ script: { 100: [refuse, refuse] } });
+    const a = clientWith([], { cookies: withUser, openChatSocket: twice.open });
+    await a.client.session.get();
+    const err = await rejectionOf<BandSessionError & { hint?: string }>(a.client.chatHistory('CHAN1', { limit: 5 }));
+    expect(err).toBeInstanceOf(BandSessionError);
+    expect(err.hint).toMatch(/renews the session/);
+    expect(a.readCookies).toHaveBeenCalledTimes(2);
+
+    const once = fakeSocket({ script: { 100: [refuse] } });
+    const b = clientWith([], { cookies: withUser, openChatSocket: once.open });
+    expect(await rejectionOf(b.client.chatHistory('CHAN1', { limit: 5 }))).toBeInstanceOf(BandSessionError);
+    expect(b.readCookies).toHaveBeenCalledTimes(1);
+    expect(once.urls).toHaveLength(1);
+  });
+
+  it('a refusal after the handshake passes through; anything echoing the token is scrubbed', async () => {
+    const s = fakeSocket({ script: { 5003: { retCode: 500, retMsg: 'boom' } } });
+    const { client } = clientWith([], { cookies: withUser, openChatSocket: s.open });
+    expect((await rejectionOf(client.chatHistory('CHAN1', { limit: 5 }))).message).toMatch(/code 500\): boom/);
+
+    const leaky = fakeSocket({ script: { 5003: 'silent' } });
+    const { client: c2 } = clientWith([], { cookies: withUser, openChatSocket: leaky.open });
+    const token = (await c2.session.get()).token;
+    const open: OpenChatSocket = () => {
+      throw new Error(`refused ${token}`);
+    };
+    const { client: c3 } = clientWith([], { cookies: async () => ({ band_session: token }), openChatSocket: open });
+    const err = await rejectionOf(c3.chatHistory('CHAN1', { limit: 5 }));
+    expect(err.message).not.toContain(token);
   });
 });

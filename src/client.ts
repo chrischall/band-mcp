@@ -17,6 +17,7 @@ import {
   truncateErrorMessage,
   type EnvSource,
 } from '@chrischall/mcp-utils';
+import { ChatServerError, openWebSocket, readChatHistory, type ChatHistoryPage, type OpenChatSocket } from './chat.js';
 import { BandSession, BandSessionError, WEB_ORIGIN, type BandSessionInfo } from './session.js';
 import { signRequest, type QueryParams } from './sign.js';
 import type { SessionCookies } from './transport.js';
@@ -27,6 +28,12 @@ export const AKEY = 'bbc59b0b5f7a1c6efe950f6236ccda35';
 
 const SERVICE = 'BAND';
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Downloading a file: BAND allows files up to 100 MiB, so give it time. */
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+/** The largest file band_download_file fetches — BAND's own per-file upload limit. */
+export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+/** Per chat-server step (open, then each request). */
+const CHAT_TIMEOUT_MS = 15_000;
 const WRITE_RECHECK_HINT = 'Re-read the post or its comments to check whether it landed before retrying.';
 const RENEW_HINT = `Open ${WEB_ORIGIN} in the browser running ContextMint Bridge so it renews the session, then retry.`;
 
@@ -45,7 +52,35 @@ export interface BandClientOptions {
   /** Where MCP_USER_TZ is read from. Defaults to process.env. */
   env?: EnvSource;
   timeoutMs?: number;
+  /** Opens the chat-server WebSocket (test seam). Default: Node's built-in WebSocket. */
+  openChatSocket?: OpenChatSocket;
 }
+
+/** A downloaded file's bytes and what the server said about them. */
+export interface DownloadedFile {
+  bytes: Uint8Array;
+  /** The Content-Type, parameters stripped; undefined when absent. */
+  contentType?: string;
+  /** The Content-Disposition file name, when there is a readable one. */
+  fileName?: string;
+}
+
+/** The file name in a Content-Disposition header (`filename*` preferred). */
+export function dispositionFileName(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const star = /filename\*\s*=\s*(?:[\w-]+)?'[^']*'([^;]+)/i.exec(header)?.[1];
+  if (star) {
+    try {
+      return decodeURIComponent(star.trim());
+    } catch {
+      return undefined;
+    }
+  }
+  return /filename\s*=\s*"([^"]*)"/i.exec(header)?.[1] || undefined;
+}
+
+/** A URL with its query (where a signed link keeps its token) dropped, for messages. */
+const withoutQuery = (url: string): string => url.split('?')[0]!;
 
 /** BAND answered a result_code other than 1 (and other than a recoverable 300). */
 export class BandApiError extends McpToolError {
@@ -55,6 +90,10 @@ export class BandApiError extends McpToolError {
     this.name = 'BandApiError';
     this.resultCode = resultCode;
   }
+}
+
+function tooLarge(bytes: number, max: number): McpToolError {
+  return new McpToolError(`The file is ${bytes} bytes, over the ${max}-byte cap.`, { kind: 'too_large' });
 }
 
 function hintFor(code: number): string | undefined {
@@ -97,8 +136,13 @@ export class BandClient {
   /** The user's IANA zone (MCP_USER_TZ, else the system zone); tools use it for "today". */
   readonly timeZone: string;
   private readonly timeoutMs: number;
+  private readonly openChatSocket: OpenChatSocket;
+  /** Where env-driven settings (BAND_OUTPUT_DIR, hosting) are read from. */
+  readonly env: EnvSource;
 
   constructor(opts: BandClientOptions) {
+    this.env = opts.env ?? process.env;
+    this.openChatSocket = opts.openChatSocket ?? openWebSocket;
     this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init));
     this.now = opts.now ?? Date.now;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -117,6 +161,103 @@ export class BandClient {
       .toString()
       .replace(/'/g, '%27');
     return this.redacting(() => this.call<T>('POST', endpoint, {}, body));
+  }
+
+  /**
+   * Fetch a file from the signed, short-lived URL BAND handed out (get_file_url
+   * and friends). The URL carries its own token, so NO session header or cookie
+   * is sent — they must never reach the file host. A refused link
+   * (401/403/404/410) means it expired or the file is gone. Never mentions the
+   * URL's query (the token) in an error.
+   */
+  async download(url: string, opts: { maxBytes?: number } = {}): Promise<DownloadedFile> {
+    const maxBytes = opts.maxBytes ?? MAX_DOWNLOAD_BYTES;
+    if (!/^https:\/\/[^/?#]+/i.test(url)) {
+      throw new McpToolError('BAND gave a download link that is not an https URL; refusing to fetch it.', { kind: 'http' });
+    }
+    let res: Response;
+    let bytes: Uint8Array;
+    try {
+      res = await this.fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (res.ok) {
+        const declared = Number(res.headers.get('content-length'));
+        if (declared > maxBytes) throw tooLarge(declared, maxBytes);
+        bytes = new Uint8Array(await res.arrayBuffer());
+        if (bytes.length > maxBytes) throw tooLarge(bytes.length, maxBytes);
+      } else {
+        bytes = new Uint8Array();
+      }
+    } catch (err) {
+      if (err instanceof McpToolError) throw err;
+      // The query is the link's token: scrub the whole URL and the query alone.
+      const message = redactValues(messageOf(err), [url, url.slice(withoutQuery(url).length)], { minLength: 8 });
+      throw new McpToolError(`Could not download the file from BAND: ${truncateErrorMessage(message, 200)}`, {
+        cause: err,
+        kind: isTimeoutError(err) ? 'timeout' : 'transport',
+      });
+    }
+    if (!res.ok) {
+      if ([401, 403, 404, 410].includes(res.status)) {
+        throw new McpToolError(
+          `BAND's file server refused the download (HTTP ${res.status}): the link has expired or the file is no longer available.`,
+          {
+            status: res.status,
+            kind: 'http',
+            hint: 'Each band_download_file call fetches a fresh link, so retry once; if it is refused again the file has expired or been removed, or you can no longer see it.',
+          },
+        );
+      }
+      throw new McpToolError(`BAND's file server answered HTTP ${res.status} for ${withoutQuery(url)}.`, { status: res.status, kind: 'http' });
+    }
+    const type = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    const fileName = dispositionFileName(res.headers.get('content-disposition'));
+    return { bytes, ...(type ? { contentType: type } : {}), ...(fileName ? { fileName } : {}) };
+  }
+
+  /**
+   * One page of a chat channel's history from BAND's chat server (see chat.ts).
+   * Like a `300` from the API, a refused handshake on a cached session drops
+   * it, re-lifts once and retries; refused again (or on a freshly lifted
+   * session) it is a session error.
+   */
+  chatHistory(channelId: string, page: { before?: number; limit: number }): Promise<ChatHistoryPage> {
+    return this.redacting(async () => {
+      const before = this.session.generation;
+      let session = await this.session.get();
+      let fresh = this.session.generation !== before;
+      for (;;) {
+        try {
+          return await this.readChat(session, channelId, page);
+        } catch (err) {
+          if (!(err instanceof ChatServerError && err.atConnect)) throw err;
+          this.session.invalidate(session);
+          if (fresh) {
+            throw new BandSessionError(
+              `BAND's chat server rejected the session (code ${err.retCode}) even after re-reading it from the browser`,
+              RENEW_HINT,
+            );
+          }
+          session = await this.session.get();
+          fresh = true;
+        }
+      }
+    });
+  }
+
+  private readChat(session: BandSessionInfo, channelId: string, page: { before?: number; limit: number }): Promise<ChatHistoryPage> {
+    if (session.userNo === undefined) {
+      throw new McpToolError('The BAND session does not name your user number, which the chat server needs.', { hint: RENEW_HINT });
+    }
+    return readChatHistory({
+      token: session.token,
+      userNo: session.userNo,
+      channelId,
+      ...(page.before !== undefined ? { before: page.before } : {}),
+      limit: page.limit,
+      timeZone: this.timeZone,
+      open: this.openChatSocket,
+      timeoutMs: CHAT_TIMEOUT_MS,
+    });
   }
 
   /** Run `fn`, scrubbing every session secret out of anything it throws. */
