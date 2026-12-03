@@ -135,6 +135,7 @@ describe('band_list_posts', () => {
       emotion_count: 2,
       created_at: iso(1794093600000),
       attachments: {
+        file: 1,
         files: [{ file_id: 100017, title: 'sample title 13', extension: 'sample extension 19', file_size: 100018, expires_at: iso(1794046800000) }],
       },
     });
@@ -183,7 +184,7 @@ describe('band_get_post', () => {
       author: 'sample name 16',
       content: 'sample content 7',
       read_count: 27,
-      attachments: { files: [{ file_id: 100004, title: 'sample title 1', extension: 'sample extension 6', file_size: 100005 }] },
+      attachments: { file: 1, files: [{ file_id: 100004, title: 'sample title 1', extension: 'sample extension 6', file_size: 100005 }] },
       web_url: 'https://example.invalid/web_url',
     });
     expect(p.comments).toEqual([

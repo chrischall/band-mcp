@@ -133,9 +133,9 @@ function entriesOf(v: unknown): Rec[] {
 }
 
 /**
- * A post's attachments, compact: `files` (each with the `file_id` to download)
- * and `photos` (number + URL) listed, every other kind counted. Nothing
- * attached → undefined.
+ * A post's attachments, compact: every kind counted (`file: 2`, `photo: 1`,
+ * `video: 1`), and beside the counts `files` (each with the `file_id` to
+ * download) and `photos` (number + URL) listed. Nothing attached → undefined.
  */
 export function compactAttachments(att: unknown): Rec | undefined {
   if (!isRec(att)) return undefined;
@@ -143,9 +143,11 @@ export function compactAttachments(att: unknown): Rec | undefined {
   for (const [kind, v] of Object.entries(att)) {
     const entries = entriesOf(v);
     if (entries.length === 0) continue;
+    // Every kind keeps its count (`file: 2`), as before; files and photos
+    // also list their entries beside it.
+    out[kind] = entries.length;
     if (kind === 'file') out.files = entries.map(compactFile);
     else if (kind === 'photo') out.photos = entries.map(compactPhoto);
-    else out[kind] = entries.length;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
