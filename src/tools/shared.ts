@@ -94,17 +94,60 @@ export function authorName(a: { name?: unknown } | null | undefined): string | u
   return typeof a?.name === 'string' ? a.name : undefined;
 }
 
+/** BAND's "never expires" `expires_at` (INT32_MAX seconds, in ms). */
+const NEVER_EXPIRES_MS = 2_147_483_647_000;
+
+/** An `expires_at` worth showing: a real date, not the never-expires sentinel. */
+function realExpiry(v: unknown): string | undefined {
+  const ms = typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(ms) && ms > 1e12 && ms < NEVER_EXPIRES_MS ? new Date(ms).toISOString() : undefined;
+}
+
 /**
- * Attachment counts by kind. The feed sends arrays, get_post sends objects
- * keyed by id; both count. Empty kinds are left out; none at all → undefined.
+ * One attached file, compact: the `file_id` band_download_file takes, plus
+ * what a reader needs to pick it. get_post / the feed spell it `id` + `title`;
+ * get_files spells it `file_id` + `file_name`.
  */
-export function attachmentCounts(att: unknown): Record<string, number> | undefined {
-  if (typeof att !== 'object' || att === null) return undefined;
-  const counts = Object.entries(att).flatMap(([kind, v]) => {
-    const n = Array.isArray(v) ? v.length : typeof v === 'object' && v !== null ? Object.keys(v).length : 0;
-    return n > 0 ? [[kind, n] as const] : [];
+export function compactFile(f: Rec): Rec {
+  return prune({
+    file_id: f.id ?? f.file_id,
+    title: f.title ?? f.file_name,
+    extension: f.extension,
+    file_size: f.file_size,
+    restricted: f.is_restricted === true || undefined,
+    expires_at: realExpiry(f.expires_at),
   });
-  return counts.length > 0 ? Object.fromEntries(counts) : undefined;
+}
+
+/** One attached photo: its number and full-size URL. */
+function compactPhoto(p: Rec): Rec {
+  return prune({ photo_no: p.photo_no, url: p.photo_url });
+}
+
+const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** An attachment kind's entries: the feed sends arrays, get_post objects keyed by id. */
+function entriesOf(v: unknown): Rec[] {
+  const list = Array.isArray(v) ? v : isRec(v) ? Object.values(v) : [];
+  return list.filter(isRec);
+}
+
+/**
+ * A post's attachments, compact: `files` (each with the `file_id` to download)
+ * and `photos` (number + URL) listed, every other kind counted. Nothing
+ * attached → undefined.
+ */
+export function compactAttachments(att: unknown): Rec | undefined {
+  if (!isRec(att)) return undefined;
+  const out: Rec = {};
+  for (const [kind, v] of Object.entries(att)) {
+    const entries = entriesOf(v);
+    if (entries.length === 0) continue;
+    if (kind === 'file') out.files = entries.map(compactFile);
+    else if (kind === 'photo') out.photos = entries.map(compactPhoto);
+    else out[kind] = entries.length;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 // ── paging ───────────────────────────────────────────────────────────────────

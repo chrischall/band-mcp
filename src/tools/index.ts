@@ -7,6 +7,7 @@ import type { BandClient } from '../client.js';
 import { registerBandTools } from './bands.js';
 import { registerChatTools } from './chats.js';
 import { registerEventTools } from './events.js';
+import { registerFileTools } from './files.js';
 import { registerHealthcheckTool } from './healthcheck.js';
 import { registerNewsTools } from './news.js';
 import { registerPostTools } from './posts.js';
@@ -23,6 +24,7 @@ export const TOOL_REGISTRARS: readonly ToolRegistrar[] = [
   registerBandTools,
   registerPostTools,
   registerEventTools,
+  registerFileTools,
   registerChatTools,
   registerWriteTools,
 ];

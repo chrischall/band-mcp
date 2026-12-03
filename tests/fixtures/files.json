@@ -1,0 +1,59 @@
+{
+  "result_code": 1,
+  "result_data": {
+    "paging": {
+      "previous_params": null,
+      "next_params": null
+    },
+    "total": 2,
+    "items": [
+      {
+        "extension": "pdf",
+        "origin": "post",
+        "file_id": 100002,
+        "file_name": "sample file_name 1.pdf",
+        "file_provider": "sos",
+        "created_at": 1794000000000,
+        "file_size": 1000,
+        "post_id": "sample post_id",
+        "is_restricted": false,
+        "post_no": 8,
+        "expires_at": 2147483647000,
+        "author": {
+          "user_no": 100101,
+          "band_no": 100000,
+          "name": "sample name 2",
+          "profile_image_url": "https://example.invalid/profile_image_url",
+          "role": "member",
+          "member_type": "membership",
+          "me": false,
+          "member_key": "sample member_key 3",
+          "created_at": 1793900000000
+        }
+      },
+      {
+        "extension": "docx",
+        "origin": "post_comment",
+        "file_id": 100001,
+        "file_name": "sample file_name 2.docx",
+        "file_provider": "sos",
+        "created_at": 1793990000000,
+        "file_size": 2000,
+        "is_restricted": true,
+        "post_no": 8,
+        "comment_id": 4,
+        "author": {
+          "user_no": 100104,
+          "band_no": 100000,
+          "name": "sample name 5",
+          "profile_image_url": "https://example.invalid/profile_image_url",
+          "role": "member",
+          "member_type": "membership",
+          "me": false,
+          "member_key": "sample member_key 6",
+          "created_at": 1793900000000
+        }
+      }
+    ]
+  }
+}

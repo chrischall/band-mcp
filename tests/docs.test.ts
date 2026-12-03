@@ -39,7 +39,7 @@ function endpointsInSource(): string[] {
       const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) walk(rel);
       else if (entry.name.endsWith('.ts')) {
-        for (const m of read(rel).matchAll(/'(\/v\d+\.\d+\.\d+\/[a-z_]+)'/g)) found.add(m[1]);
+        for (const m of read(rel).matchAll(/'(\/v\d+(?:\.\d+)*\/[a-z_]+)'/g)) found.add(m[1]);
       }
     }
   };
@@ -66,7 +66,7 @@ describe('skills/band/SKILL.md (the MCP-usage skill)', () => {
     expect([...mentioned].filter((n) => !registered.includes(n))).toEqual([]);
   });
 
-  it('explains the confirmation flow and the out-of-scope writes', () => {
+  it('explains the confirmation flow, chat history and the out-of-scope writes', () => {
     const text = read(path);
     expect(text).toMatch(/confirmToken/);
     expect(text).toMatch(/RSVP/);
@@ -91,7 +91,7 @@ describe('docs/BAND-API.md', () => {
 });
 
 describe('README', () => {
-  it('states the hard limits: chat history, RSVP, the US API host', () => {
+  it('states the limits and what is read: chat history, RSVP, the US API host', () => {
     const readme = read('README.md');
     expect(readme).toMatch(/chat history/i);
     expect(readme).toMatch(/RSVP/);

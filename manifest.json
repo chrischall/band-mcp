@@ -40,7 +40,8 @@
         "MCP_USER_TZ": "${user_config.user_tz}",
         "MCP_CONFIRM_MODE": "${user_config.confirm_mode}",
         "MCP_CONFIRM_ELICITATION": "${user_config.confirm_elicitation}",
-        "BAND_DEBUG": "${user_config.debug}"
+        "BAND_DEBUG": "${user_config.debug}",
+        "BAND_OUTPUT_DIR": "${user_config.output_dir}"
       }
     }
   },
@@ -55,6 +56,12 @@
       "type": "string",
       "title": "Time zone (optional)",
       "description": "Optional. Your IANA time zone, for example America/New_York. It is sent to BAND as the device time zone and used for \"today\" in band_list_events. Leave blank to use the system zone.",
+      "required": false
+    },
+    "output_dir": {
+      "type": "directory",
+      "title": "Download folder (optional)",
+      "description": "Optional. Where band_download_file saves files. It never overwrites: a second copy is saved as \"name (1).ext\". Leave blank for ~/Downloads/band-mcp.",
       "required": false
     },
     "confirm_mode": {
@@ -100,11 +107,11 @@
     },
     {
       "name": "band_list_posts",
-      "description": "Read a band's feed — posts and announcements — newest first, with paging."
+      "description": "Read a band's feed — posts and announcements — newest first, with paging; each post lists its files (with file_id) and photos."
     },
     {
       "name": "band_get_post",
-      "description": "Read one post in full, with its comments by default."
+      "description": "Read one post in full with its files (file_id, title, size) and, by default, its comments."
     },
     {
       "name": "band_list_comments",
@@ -117,6 +124,14 @@
     {
       "name": "band_search_posts",
       "description": "Search a band's posts by keyword."
+    },
+    {
+      "name": "band_list_files",
+      "description": "List every file shared in a band (the Attachments tab): file_id, title, size, post, author and date, with paging."
+    },
+    {
+      "name": "band_download_file",
+      "description": "Download a file from a post, a comment or a chat: saved to your download folder (never overwriting), or its text returned for a PDF."
     },
     {
       "name": "band_list_events",
@@ -132,7 +147,11 @@
     },
     {
       "name": "band_get_chat",
-      "description": "Read one chat channel: participants, unread state and latest message (no history)."
+      "description": "Read one chat channel: participants, unread state and latest message. band_get_chat_messages reads the history."
+    },
+    {
+      "name": "band_get_chat_messages",
+      "description": "Read a chat channel's message history, oldest to newest — sender, text, time, files and photos — paging back with before."
     },
     {
       "name": "band_create_post",

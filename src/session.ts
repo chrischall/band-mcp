@@ -26,6 +26,8 @@ export const RELIFT_SKEW_SECONDS = 600;
 export interface BandSessionInfo {
   /** `band_session=…; ai=…` — a secret. Never put it in a message, result or log. */
   cookie: string;
+  /** The `band_session` JWT alone — the chat server's credential. A secret, like `cookie`. */
+  token: string;
   /** The HMAC signing secret. A secret, like `cookie`. */
   secretKey: string;
   /** getKey's `isJwtType`: base64url-decode the secret for the HMAC key. */
@@ -200,6 +202,7 @@ export class BandSession {
     const cookie = SESSION_COOKIES.filter((name) => cookies[name]).map((name) => `${name}=${cookies[name]}`).join('; ');
     const info: BandSessionInfo = {
       cookie,
+      token: jwt,
       secretKey: parsed.secretKey,
       isJwt: parsed.isJwt,
       clockSkewMs: parsed.timeCorrection !== undefined ? parsed.timeCorrection - this.now() : 0,
