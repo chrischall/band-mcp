@@ -126,7 +126,7 @@ describe('compactFile', () => {
 });
 
 describe('compactAttachments', () => {
-  it('lists files and photos from the feed shape (arrays); other kinds are counted', () => {
+  it('lists files and photos from the feed shape (arrays); every kind keeps its count', () => {
     expect(
       compactAttachments({
         file: [{ id: 1, title: 'a.pdf', extension: 'pdf', file_size: 3 }],
@@ -135,7 +135,9 @@ describe('compactAttachments', () => {
         dropbox_file: [],
       }),
     ).toEqual({
+      file: 1,
       files: [{ file_id: 1, title: 'a.pdf', extension: 'pdf', file_size: 3 }],
+      photo: 2,
       photos: [{ photo_no: 11, url: 'https://example.invalid/p.jpg' }, { photo_no: 12 }],
       video: 1,
     });
@@ -143,6 +145,7 @@ describe('compactAttachments', () => {
 
   it('reads the get_post shape (objects keyed by id) too', () => {
     expect(compactAttachments({ file: { 5: { id: 5, title: 'b' } }, photo: {}, external_file: { x: {} } })).toEqual({
+      file: 1,
       files: [{ file_id: 5, title: 'b' }],
       external_file: 1,
     });
