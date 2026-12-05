@@ -2,10 +2,11 @@
 
 import { readPortEnv, type EnvSource } from '@chrischall/mcp-utils';
 
-/** The fleet-wide ContextMint Bridge concentrator port — never change it. */
-export const DEFAULT_WS_PORT = 37_149;
-
-/** `BAND_WS_PORT`, defaulting to the shared concentrator port. */
-export function readWsPort(env: EnvSource = process.env): number {
-  return readPortEnv('BAND_WS_PORT', DEFAULT_WS_PORT, { env });
+/**
+ * `BAND_WS_PORT`, or undefined when unset — then no port is passed to the
+ * bridge, so `@fetchproxy/server` applies its own `FETCHPROXY_WS_PORT ?? 37149`
+ * default (the fleet-shared concentrator port).
+ */
+export function readWsPort(env: EnvSource = process.env): number | undefined {
+  return readPortEnv('BAND_WS_PORT', undefined, { env });
 }

@@ -2,11 +2,11 @@
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, UNTRUSTED_DESCRIPTION_SUFFIX, toolAnnotations } from '@chrischall/mcp-utils';
+import { McpToolError, UNTRUSTED_DESCRIPTION_SUFFIX, isoDateInZone, shiftIsoDate, toolAnnotations } from '@chrischall/mcp-utils';
 import type { BandClient } from '../client.js';
 import { ENDPOINTS } from '../endpoints.js';
 import { LOOKUP, familyMeta } from './hints.js';
-import { authorName, bandNoParam, bandView, localDate, prune, respond, shiftDate, type Rec } from './shared.js';
+import { authorName, bandNoParam, bandView, prune, respond, type Rec } from './shared.js';
 
 /** The default window: today … today + DEFAULT_DAYS. */
 export const DEFAULT_DAYS = 60;
@@ -54,8 +54,8 @@ export function registerEventTools(server: McpServer, client: BandClient): void 
       }),
     },
     async ({ band_no, from, to, view }) => {
-      const start = from ?? localDate(client.now(), client.timeZone);
-      const end = to ?? shiftDate(start, DEFAULT_DAYS);
+      const start = from ?? isoDateInZone(new Date(client.now()), client.timeZone);
+      const end = to ?? shiftIsoDate(start, DEFAULT_DAYS);
       if (end < start) {
         throw new McpToolError(`The range ends (${end}) before it starts (${start}).`, { hint: 'Pass to on or after from.' });
       }

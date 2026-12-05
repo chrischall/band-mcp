@@ -4,7 +4,7 @@
   "version": "0.3.0",
   "description": "Unofficial BAND (band.us) tools for Claude — bands, posts, comments, events, members and chats via MCP",
   "author": {
-    "name": "Chris Chall"
+    "name": "Chris Hall"
   },
   "homepage": "https://github.com/chrischall/band-mcp",
   "repository": "https://github.com/chrischall/band-mcp",

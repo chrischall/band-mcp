@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect } from 'vitest';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
-import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
+import { createTestHarness, fakeJwt, textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import { API_BASE, BandClient } from '../src/client.js';
 import type { OpenChatSocket } from '../src/chat.js';
 // Shared test fixtures. No real credential: fake JWTs are unsigned base64url
@@ -13,17 +13,9 @@ export const NOW = NOW_MS / 1000;
 /** A made-up base64url signing secret. */
 export const SECRET = Buffer.from('fake-signing-secret-0123456789ab').toString('base64url');
 
-function b64url(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString('base64url');
-}
-
-export function fakeJwt(claims: Record<string, unknown>): string {
-  return `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url(claims)}.c2lnbmF0dXJl`;
-}
-
 /** A band_session JWT expiring `secondsLeft` after NOW. */
 export const bandSessionJwt = (secondsLeft = 2 * 86_400, claims: Record<string, unknown> = {}) =>
-  fakeJwt({ exp: NOW + secondsLeft, iat: NOW - 3600, ...claims });
+  fakeJwt({ exp: NOW + secondsLeft, iat: NOW - 3600, ...claims }, { alg: 'HS256', header: { typ: 'JWT' } });
 
 /** A getKey JSONP body shaped like BAND's (values made up). */
 export function getKeyBody(opts: { t?: number; secretKey?: string; isJwt?: boolean; timeCorrection?: number | null; state?: string } = {}): string {
@@ -117,11 +109,6 @@ export async function toolHarness(
   });
   const harness = await createTestHarness((server) => register(server, client));
   return { harness, sent, client, jwt, downloads };
-}
-
-/** The first text block of a tool result. */
-export function textOf(result: CallToolResult): string {
-  return (result.content as { text: string }[])[0]!.text;
 }
 
 /** The payload inside the untrusted-data envelope (asserting the fence is there). */

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
+import { confirmPreview, textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import { createHmac } from 'node:crypto';
 import { excerpt, registerWriteTools } from '../src/tools/writes.js';
-import { NOW_MS, SECRET, bandSessionJwt, fixture, ok, textOf, toolHarness, untrustedPayload, type SentRequest } from './helpers.js';
+import { NOW_MS, SECRET, bandSessionJwt, fixture, ok, toolHarness, untrustedPayload, type SentRequest } from './helpers.js';
 
 // Placeholder bands, posts and text only — never a real band, member or id.
 
@@ -20,11 +20,11 @@ interface Preview {
 
 const isPost = (s: SentRequest) => s.method === 'POST';
 
-/** Phase 1 (preview), then phase 2 with the token — and `phase2Args` overriding the args when given. */
+/** Phase 1 (the kit's confirmPreview), then phase 2 with the token — and `phase2Args` overriding the args when given. */
 async function twoPhase(name: string, args: Record<string, unknown>, script: unknown[], phase2Args?: Record<string, unknown>) {
   const t = await toolHarness(registerWriteTools, script);
   harness = t.harness;
-  const first = parseToolResult<Preview>(await t.harness.callTool(name, args));
+  const first = (await confirmPreview(t.harness, name, args)) as Preview;
   const phase1 = t.sent.slice();
   const result = await t.harness.callTool(name, { ...(phase2Args ?? args), confirmToken: first.confirmToken });
   return { preview: first, phase1, result, sent: t.sent.slice(phase1.length) };
@@ -41,7 +41,7 @@ describe('band_create_post', () => {
   it('previews without POSTing, naming the band and the content', async () => {
     const t = await toolHarness(registerWriteTools, [fixture('bandinfo')]);
     harness = t.harness;
-    const first = parseToolResult<Preview>(await t.harness.callTool('band_create_post', args));
+    const first = (await confirmPreview(t.harness, 'band_create_post', args)) as Preview;
     expect(first.status).toBe('confirmation-required');
     expect(typeof first.confirmToken).toBe('string');
     expect(t.sent.filter(isPost)).toEqual([]);
@@ -125,7 +125,7 @@ describe('band_create_post', () => {
   it('previews with the band number when BAND sends no name', async () => {
     const t = await toolHarness(registerWriteTools, [ok({ band: {} })]);
     harness = t.harness;
-    const first = parseToolResult<Preview>(await t.harness.callTool('band_create_post', args));
+    const first = (await confirmPreview(t.harness, 'band_create_post', args)) as Preview;
     expect(JSON.stringify(first.preview)).toContain('band 100001');
   });
 
@@ -146,7 +146,7 @@ describe('account binding', () => {
     });
     harness = t.harness;
     const args = { band_no: 100001, content: 'hello' };
-    const first = parseToolResult<Preview>(await t.harness.callTool('band_create_post', args));
+    const first = (await confirmPreview(t.harness, 'band_create_post', args)) as Preview;
     userNo = 2;
     t.client.session.invalidate(t.client.session.peek()!);
     const second = await t.harness.callTool('band_create_post', { ...args, confirmToken: first.confirmToken });
@@ -161,7 +161,7 @@ describe('band_create_comment', () => {
   it('previews without POSTing, naming the band, the post and the comment', async () => {
     const t = await toolHarness(registerWriteTools, [fixture('bandinfo')]);
     harness = t.harness;
-    const first = parseToolResult<Preview>(await t.harness.callTool('band_create_comment', args));
+    const first = (await confirmPreview(t.harness, 'band_create_comment', args)) as Preview;
     expect(first.status).toBe('confirmation-required');
     expect(t.sent.filter(isPost)).toEqual([]);
     const shown = JSON.stringify(first.preview);

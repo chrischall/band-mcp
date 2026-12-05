@@ -8,7 +8,7 @@
 
 import { z } from 'zod';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, UNTRUSTED_CONTENT_RULE, UNTRUSTED_DESCRIPTION_SUFFIX, toolAnnotations, untrustedResult } from '@chrischall/mcp-utils';
+import { McpToolError, UNTRUSTED_CONTENT_RULE, UNTRUSTED_DESCRIPTION_SUFFIX, toIsoDateUtc, toolAnnotations, untrustedResult } from '@chrischall/mcp-utils';
 import { extractPdfText, isTextSparse, PDF_SPARSE_NOTE } from '@chrischall/mcp-utils/convert';
 import { blobStoreFromEnv, deliverFile, INLINE_DELIVERY_MAX_BYTES } from '@chrischall/mcp-utils/export';
 import { resolveOutputDir } from '@chrischall/mcp-utils';
@@ -96,7 +96,7 @@ async function checkPostFile(client: BandClient, band_no: number, post_no: numbe
   }
   const expires = typeof f.expires_at === 'number' ? f.expires_at : undefined;
   if (expires !== undefined && expires <= client.now()) {
-    throw new McpToolError(`"${title}" expired on ${new Date(expires).toISOString().slice(0, 10)} and can no longer be downloaded.`, {
+    throw new McpToolError(`"${title}" expired on ${toIsoDateUtc(new Date(expires))} and can no longer be downloaded.`, {
       kind: 'http',
       hint: 'BAND deletes expired files; ask whoever posted it to post it again.',
     });

@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TestHarness } from '@chrischall/mcp-utils/test';
+import { textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import { registerFileTools } from '../src/tools/files.js';
 import { encodeCursor } from '../src/tools/shared.js';
-import { NOW_MS, fixture, ok, textOf, toolHarness, untrustedPayload } from './helpers.js';
+import { NOW_MS, fixture, ok, toolHarness, untrustedPayload } from './helpers.js';
 
 // A tiny one-page PDF whose text layer says "Fee schedule: 1st PAYMENT $200".
 const PDF = readFileSync(new URL('./fixtures/sample.pdf', import.meta.url));

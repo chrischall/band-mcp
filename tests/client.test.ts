@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { McpToolError, WriteOutcomeUnknownError, writeOutcomeStatus } from '@chrischall/mcp-utils';
-import { AKEY, API_BASE, BandApiError, BandClient, tzOffsetMs } from '../src/client.js';
+import { AKEY, API_BASE, BandApiError, BandClient } from '../src/client.js';
 import { BandSessionError } from '../src/session.js';
 import type { SessionCookies } from '../src/transport.js';
 import { NOW_MS, SECRET, bandSessionJwt, getKeyBody, rejectionOf } from './helpers.js';
@@ -52,12 +52,14 @@ function clientWith(
 const header = (s: Sent, name: string) => (s.init.headers as Record<string, string>)[name];
 const md = (pathAndQuery: string) => createHmac('sha256', Buffer.from(SECRET, 'base64url')).update(pathAndQuery).digest('base64');
 
-describe('tzOffsetMs', () => {
-  it('is the zone offset in ms at that instant (DST-aware)', () => {
-    expect(tzOffsetMs('America/New_York', new Date('2026-01-15T12:00:00Z'))).toBe(-18_000_000);
-    expect(tzOffsetMs('America/New_York', new Date('2026-07-15T12:00:00Z'))).toBe(-14_400_000);
-    expect(tzOffsetMs('UTC', new Date('2026-07-15T12:00:00Z'))).toBe(0);
-    expect(tzOffsetMs('Asia/Kolkata', new Date('2026-07-15T12:00:00Z'))).toBe(19_800_000);
+describe('DEVICE-TIME-ZONE-MS-OFFSET', () => {
+  it("is the user zone's UTC offset in ms at the request time", async () => {
+    // NOW_MS is 2027-01-15T08:00Z: New York is on EST (-5 h).
+    for (const [zone, offset] of [['America/New_York', '-18000000'], ['UTC', '0'], ['Asia/Kolkata', '19800000']] as const) {
+      const { client, sent } = clientWith([fixture('news')], { env: { MCP_USER_TZ: zone } });
+      await client.get('/v1.2.0/get_news_count');
+      expect(header(sent[0]!, 'DEVICE-TIME-ZONE-MS-OFFSET')).toBe(offset);
+    }
   });
 });
 
@@ -78,7 +80,7 @@ describe('BandClient.get', () => {
     expect(header(sent[0]!, 'language')).toBe('en');
     expect(header(sent[0]!, 'cookie')).toBe(`band_session=${jwt}; di=device-cookie-value`);
     expect(header(sent[0]!, 'DEVICE-TIME-ZONE-ID')).toBe('America/New_York');
-    expect(header(sent[0]!, 'DEVICE-TIME-ZONE-MS-OFFSET')).toBe(String(tzOffsetMs('America/New_York', new Date(NOW_MS))));
+    expect(header(sent[0]!, 'DEVICE-TIME-ZONE-MS-OFFSET')).toBe('-18000000');
   });
 
   it("encodes an apostrophe as %27 and signs exactly what it sends", async () => {

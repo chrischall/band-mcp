@@ -18,7 +18,7 @@
 // socket is closed as soon as the page is read. The token is a secret: it is
 // sent only on the socket and never appears in an error.
 
-import { McpToolError } from '@chrischall/mcp-utils';
+import { McpToolError, asNumber, withTimeout } from '@chrischall/mcp-utils';
 
 /**
  * The session servers the web app falls back to when it has no routing
@@ -29,6 +29,9 @@ export const CHAT_HOSTS: readonly string[] = ['chat-kr-ss1.band.us', 'chat-kr-ss
 
 /** Messages per range request — the web app's own page size. */
 export const CHAT_PAGE = 20;
+
+/** Names the chat server in a timeout: "BAND's chat server timed out after N ms." */
+const CHAT_SERVER = "BAND's chat server";
 
 const CMD_CONNECT = 100;
 const CMD_RECENT = 5003;
@@ -137,7 +140,7 @@ class ChatConnection {
         sock.onerror = () => reject(new McpToolError("Could not reach BAND's chat server.", { kind: 'transport' }));
       }),
       opts.timeoutMs,
-      () => sock.close(),
+      { label: CHAT_SERVER, onTimeout: () => sock.close() },
     );
     return new ChatConnection(sock, opts.channelId, opts.timeoutMs);
   }
@@ -172,7 +175,7 @@ class ChatConnection {
         this.sock.send(JSON.stringify({ ver: '3', cmd, svcid: 'band', cid: this.channelId, sid: this.sid, tid, bdy }));
       }),
       this.timeoutMs,
-      () => this.waiting.delete(tid),
+      { label: CHAT_SERVER, onTimeout: () => this.waiting.delete(tid) },
     );
     if (reply.retCode !== 0) throw new ChatServerError(Number(reply.retCode), reply.retMsg, cmd === CMD_CONNECT);
     const body = reply.bdy ?? {};
@@ -185,19 +188,6 @@ class ChatConnection {
     this.sock.close();
   }
 }
-
-function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      onTimeout();
-      reject(new McpToolError(`BAND's chat server timed out after ${ms} ms.`, { kind: 'timeout' }));
-    }, ms);
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
-
-const num = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
 
 /**
  * Read one page of a channel's history: the `limit` messages just older than
@@ -221,8 +211,8 @@ export async function readChatHistory(opts: ReadChatHistoryOptions): Promise<Cha
       windowId: 'band-mcp',
     });
     const b = await conn.request(CMD_RECENT, { messageNo: 0, recentMessageCount: 1 });
-    const latest = num(b.lastMessageNo, 0);
-    const lowest = Math.max(1, num(b.firstMessageNo, 1), num(b.userFirstMessageNo, 1));
+    const latest = asNumber(b.lastMessageNo) ?? 0;
+    const lowest = Math.max(1, asNumber(b.firstMessageNo) ?? 1, asNumber(b.userFirstMessageNo) ?? 1);
     const to = Math.min(latest, opts.before !== undefined ? opts.before - 1 : latest);
     const from = Math.max(lowest, to - opts.limit + 1);
 
