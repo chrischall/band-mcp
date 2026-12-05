@@ -84,7 +84,7 @@ The band.us session lasts a few days. The server reads it again from your tab wh
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `BAND_WS_PORT` | `37149` | The fetchproxy bridge port. The whole fetchproxy fleet and ContextMint Bridge share `37149`. Override it only for local testing, or when a host injects a per-registration port. |
+| `BAND_WS_PORT` | unset (`FETCHPROXY_WS_PORT`, else `37149`) | The fetchproxy bridge port. The whole fetchproxy fleet and ContextMint Bridge share `37149`. Override it only for local testing, or when a host injects a per-registration port. |
 | `MCP_USER_TZ` | the system zone | Your IANA time zone, for example `America/New_York`. It is sent to BAND as the device time zone and used for "today" in `band_list_events`. Set it when hosted, because a hosted server runs in UTC. |
 | `BAND_OUTPUT_DIR` | `~/Downloads/band-mcp` | Where `band_download_file` saves files. It never overwrites: a second copy of `Form.pdf` is saved as `Form (1).pdf`. A hosted server ignores it and returns a signed download link instead. |
 | `BAND_DEBUG` | off | Log the bridge's role and lifecycle to stderr. |
