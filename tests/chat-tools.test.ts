@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { TestHarness } from '@chrischall/mcp-utils/test';
+import { textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import { registerChatTools } from '../src/tools/chats.js';
 import { bounds, fakeSocket, msg } from './chat-fakes.js';
-import { bandSessionJwt, ok, textOf, toolHarness, untrustedPayload } from './helpers.js';
+import { bandSessionJwt, ok, toolHarness, untrustedPayload } from './helpers.js';
 
 let harness: TestHarness | undefined;
 afterEach(async () => {

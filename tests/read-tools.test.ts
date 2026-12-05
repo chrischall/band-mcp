@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { TestHarness } from '@chrischall/mcp-utils/test';
+import { textOf, type TestHarness } from '@chrischall/mcp-utils/test';
 import { registerBandTools } from '../src/tools/bands.js';
 import { registerChatTools } from '../src/tools/chats.js';
 import { registerEventTools } from '../src/tools/events.js';
@@ -8,7 +8,7 @@ import { registerPostTools } from '../src/tools/posts.js';
 import { encodeCursor } from '../src/tools/shared.js';
 import type { BandClient } from '../src/client.js';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { NOW_MS, fixture, ok, textOf, toolHarness, untrustedPayload } from './helpers.js';
+import { NOW_MS, fixture, ok, toolHarness, untrustedPayload } from './helpers.js';
 
 let harness: TestHarness | undefined;
 afterEach(async () => {

@@ -1,40 +1,35 @@
 /**
  * Truthful annotations and context-group hints on every tool, read off the
- * REGISTERED config (the wire), not a hand-kept list.
+ * REGISTERED config (the wire), not a hand-kept list. The fleet rules come
+ * from the /test kit; this file keeps BAND's own decisions (the intent table,
+ * the download and write specifics).
  */
 
-import { describe, expect, it } from 'vitest';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  annotationProblems,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
 import { BandClient } from '../src/client.js';
 import { TOOL_REGISTRARS } from '../src/tools/index.js';
 
-interface Listed {
-  name: string;
-  description?: string;
-  annotations?: { readOnlyHint?: unknown; destructiveHint?: unknown; openWorldHint?: unknown; title?: unknown };
-  _meta?: { mint?: Record<string, unknown> };
-}
+let tools: ListedTool[];
 
-async function listed(): Promise<Listed[]> {
+beforeAll(async () => {
   const client = new BandClient({
     readCookies: () => Promise.reject(new Error('offline')),
     fetchGetKey: () => Promise.reject(new Error('offline')),
     fetchImpl: () => Promise.reject(new Error('offline')),
   });
-  const harness = await createTestHarness((server) => {
-    for (const register of TOOL_REGISTRARS) register(server, client);
-  });
-  try {
-    return (await harness.client.listTools()).tools as Listed[];
-  } finally {
-    await harness.close();
-  }
-}
+  tools = await listRegisteredTools(TOOL_REGISTRARS.map((register) => (server: Parameters<typeof register>[0]) => register(server, client)));
+});
 
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
+const tool = (name: string) => tools.find((t) => t.name === name)!;
 
-/** The intent every tool declares — this table is the assertion (healthcheck has none). */
+/** The intent every tool declares — this table is the decision (healthcheck has none). */
 const EXPECTED_INTENT: Record<string, string> = {
   band_list_bands: 'lookup',
   band_get_band: 'lookup',
@@ -56,66 +51,55 @@ const EXPECTED_INTENT: Record<string, string> = {
   band_create_comment: 'send',
 };
 
+function byIntent(table: Record<string, string>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [name, intent] of Object.entries(table)) (out[intent] ??= []).push(name);
+  for (const names of Object.values(out)) names.sort();
+  return out;
+}
+
 describe('tool annotations', () => {
-  it('registers the read surface, the download and the two writes', async () => {
-    const names = (await listed()).map((t) => t.name).sort();
-    expect(names).toEqual([...Object.keys(EXPECTED_INTENT), 'band_healthcheck'].sort());
+  it('registers the read surface, the download and the two writes', () => {
+    expect(tools.map((t) => t.name).sort()).toEqual([...Object.keys(EXPECTED_INTENT), 'band_healthcheck'].sort());
   });
 
-  it('every tool: explicit readOnly + openWorld, a title, and a description', async () => {
-    for (const t of await listed()) {
-      expect(typeof t.annotations?.readOnlyHint, t.name).toBe('boolean');
+  it('every tool meets the fleet annotation rules', () => {
+    expect(annotationProblems(tools)).toEqual([]);
+  });
+
+  it('every tool but the healthcheck has a title, openWorldHint and a real description', () => {
+    for (const t of tools) {
       expect(t.description?.length ?? 0, t.name).toBeGreaterThan(40);
-      if (t.name !== 'band_healthcheck') {
-        expect(t.annotations?.openWorldHint, t.name).toBe(true);
-        expect(typeof t.annotations?.title, t.name).toBe('string');
-      }
-    }
-  });
-
-  it('every non-read sets destructiveHint explicitly; no read claims to destroy', async () => {
-    for (const t of await listed()) {
-      if (t.annotations?.readOnlyHint === false) expect(typeof t.annotations.destructiveHint, t.name).toBe('boolean');
-      else expect(t.annotations?.destructiveHint, t.name).not.toBe(true);
-    }
-  });
-
-  it('publishes _meta.mint in the family domain with the expected intent and only contract keys', async () => {
-    for (const t of await listed()) {
       if (t.name === 'band_healthcheck') continue;
-      const mint = t._meta?.mint;
-      expect(mint, t.name).toBeDefined();
-      expect(DOMAINS).toContain(mint!.domain);
-      expect(mint!.domain).toBe('family');
-      expect(mint!.intent, t.name).toBe(EXPECTED_INTENT[t.name]);
-      expect(Object.keys(mint!).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      const aliases = (mint!.aliases as string[] | undefined) ?? [];
-      expect(aliases.length).toBeLessThanOrEqual(8);
-      for (const a of aliases) {
-        expect(a).toBe(a.toLowerCase());
-        expect(a.length).toBeLessThanOrEqual(40);
-      }
+      expect(t.annotations?.openWorldHint, t.name).toBe(true);
+      expect(typeof t.annotations?.title, t.name).toBe('string');
     }
   });
 
-  it('band_list_events names its own date arguments in `when`', async () => {
-    const t = (await listed()).find((x) => x.name === 'band_list_events')!;
-    expect(t._meta?.mint?.when).toEqual({ start: 'from', end: 'to' });
+  it('publishes _meta.mint in the family domain with the expected intents', () => {
+    expectMintHintContract(tools, { prefix: 'band', domain: 'family' });
+    const report = mintHintReport(tools, { prefix: 'band' });
+    const sorted = Object.fromEntries(Object.entries(report.byIntent).map(([k, v]) => [k, [...v].sort()]));
+    expect(sorted).toEqual(byIntent(EXPECTED_INTENT));
+  });
+
+  it('band_list_events names its own date arguments in `when`', () => {
+    expect((tool('band_list_events')._meta as { mint?: { when?: unknown } } | undefined)?.mint?.when).toEqual({ start: 'from', end: 'to' });
   });
 });
 
 describe('band_download_file', () => {
-  it('writes only a local file: not read-only, never destructive (it never overwrites)', async () => {
-    const t = (await listed()).find((x) => x.name === 'band_download_file')!;
+  it('writes only a local file: not read-only, never destructive (it never overwrites)', () => {
+    const t = tool('band_download_file');
     expect(t.annotations?.readOnlyHint).toBe(false);
     expect(t.annotations?.destructiveHint).toBe(false);
   });
 });
 
 describe('write tools', () => {
-  it('are not read-only, not destructive, and carry the confirm flow in the description', async () => {
+  it('are not read-only, not destructive, and carry the confirm flow in the description', () => {
     for (const name of ['band_create_post', 'band_create_comment']) {
-      const t = (await listed()).find((x) => x.name === name)!;
+      const t = tool(name);
       expect(t.annotations?.readOnlyHint, name).toBe(false);
       expect(t.annotations?.destructiveHint, name).toBe(false);
       expect(t.description, name).toMatch(/confirmToken/);
