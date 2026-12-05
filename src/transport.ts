@@ -46,7 +46,8 @@ export interface BandBridge {
 }
 
 export interface BandBridgeOptions {
-  port: number;
+  /** The bridge port; undefined → `@fetchproxy/server`'s `FETCHPROXY_WS_PORT ?? 37149`. */
+  port?: number;
   version: string;
   /** Test seam: build the underlying FetchproxyServer (inject a mock). */
   createServer?: (opts: FetchproxyServerOpts) => FetchproxyServer;

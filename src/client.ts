@@ -9,12 +9,15 @@
 
 import {
   McpToolError,
+  ResponseTooLargeError,
   WriteOutcomeUnknownError,
+  fetchBounded,
   isTimeoutError,
   messageOf,
   redactValues,
   resolveUserTimeZone,
   truncateErrorMessage,
+  zoneOffsetMinutes,
   type EnvSource,
 } from '@chrischall/mcp-utils';
 import { ChatServerError, openWebSocket, readChatHistory, type ChatHistoryPage, type OpenChatSocket } from './chat.js';
@@ -92,26 +95,14 @@ export class BandApiError extends McpToolError {
   }
 }
 
-function tooLarge(bytes: number, max: number): McpToolError {
-  return new McpToolError(`The file is ${bytes} bytes, over the ${max}-byte cap.`, { kind: 'too_large' });
+function tooLarge(max: number): McpToolError {
+  return new McpToolError(`The file is over the ${max}-byte cap.`, { kind: 'too_large' });
 }
 
 function hintFor(code: number): string | undefined {
   if (code === 1000) return 'BAND says the item was deleted or not found (or you cannot see it). Check the band_no / post_no / id.';
   if (code === 200 || code === 251) return 'BAND reported a temporary/unknown error, which usually means a missing or malformed parameter.';
   return undefined;
-}
-
-/** The UTC offset of `timeZone` at `at`, in ms (BAND's DEVICE-TIME-ZONE-MS-OFFSET). */
-export function tzOffsetMs(timeZone: string, at: Date): number {
-  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
-    .formatToParts(at)
-    .find((p) => p.type === 'timeZoneName')?.value;
-  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(String(name));
-  /* v8 ignore next -- current ICU spells UTC "GMT+00:00"; older ones say bare "GMT" */
-  if (!m) return 0;
-  const sign = m[1] === '-' ? -1 : 1;
-  return sign * (Number(m[2]) * 60 + Number(m[3])) * 60_000;
 }
 
 /** Every secret value the given sessions hold: each cookie value and the signing key. */
@@ -178,17 +169,18 @@ export class BandClient {
     let res: Response;
     let bytes: Uint8Array;
     try {
-      res = await this.fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-      if (res.ok) {
-        const declared = Number(res.headers.get('content-length'));
-        if (declared > maxBytes) throw tooLarge(declared, maxBytes);
-        bytes = new Uint8Array(await res.arrayBuffer());
-        if (bytes.length > maxBytes) throw tooLarge(bytes.length, maxBytes);
-      } else {
-        bytes = new Uint8Array();
-      }
+      // Bounded end to end: the timer covers the body read, the caller's
+      // cancellation aborts it, and the cap is checked against Content-Length
+      // and counted while streaming (never buffered whole first).
+      ({ res, body: bytes } = await fetchBounded(url, {}, {
+        fetchImpl: this.fetchImpl,
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        maxBytes,
+        read: 'bytes',
+        service: "BAND's file server",
+      }));
     } catch (err) {
-      if (err instanceof McpToolError) throw err;
+      if (err instanceof ResponseTooLargeError) throw tooLarge(maxBytes);
       // The query is the link's token: scrub the whole URL and the query alone.
       const message = redactValues(messageOf(err), [url, url.slice(withoutQuery(url).length)], { minLength: 8 });
       throw new McpToolError(`Could not download the file from BAND: ${truncateErrorMessage(message, 200)}`, {
@@ -324,7 +316,7 @@ export class BandClient {
       md,
       language: 'en',
       'DEVICE-TIME-ZONE-ID': this.timeZone,
-      'DEVICE-TIME-ZONE-MS-OFFSET': String(tzOffsetMs(this.timeZone, new Date(nowMs))),
+      'DEVICE-TIME-ZONE-MS-OFFSET': String(zoneOffsetMinutes(new Date(nowMs), this.timeZone) * 60_000),
       cookie: session.cookie,
       origin: 'https://www.band.us',
       referer: WEB_ORIGIN,

@@ -20,9 +20,9 @@ function fakeServer(cookies: string | Error = 'band_session=a.b.c', getKey: { st
   };
 }
 
-function bridgeWith(server: ReturnType<typeof fakeServer>, captured: FetchproxyServerOpts[] = []) {
+function bridgeWith(server: ReturnType<typeof fakeServer>, captured: FetchproxyServerOpts[] = [], port: { port?: number } = { port: 41_000 }) {
   return createBandBridge({
-    port: 41_000,
+    ...port,
     version: '9.9.9',
     createServer: (opts) => {
       captured.push(opts);
@@ -32,6 +32,13 @@ function bridgeWith(server: ReturnType<typeof fakeServer>, captured: FetchproxyS
 }
 
 describe('createBandBridge', () => {
+  it('forwards no port when none is configured, so FETCHPROXY_WS_PORT ?? 37149 applies', async () => {
+    const captured: FetchproxyServerOpts[] = [];
+    const bridge = bridgeWith(fakeServer(), captured, {});
+    await bridge.start();
+    expect('port' in captured[0]!).toBe(false);
+  });
+
   it('declares band.us and ONLY the six session cookies up front, on the configured port', async () => {
     const captured: FetchproxyServerOpts[] = [];
     const server = fakeServer();

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_WS_PORT, readWsPort } from '../src/config.js';
+import { readWsPort } from '../src/config.js';
 
 describe('readWsPort', () => {
-  it('defaults to the fleet-shared concentrator port', () => {
-    expect(DEFAULT_WS_PORT).toBe(37_149);
-    expect(readWsPort({})).toBe(37_149);
+  it('is undefined when BAND_WS_PORT is unset, so @fetchproxy/server applies FETCHPROXY_WS_PORT ?? 37149', () => {
+    expect(readWsPort({})).toBeUndefined();
   });
 
   it('honours BAND_WS_PORT', () => {

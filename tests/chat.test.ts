@@ -95,10 +95,11 @@ describe('readChatHistory', () => {
     const failed = await rejectionOf(readChatHistory({ ...base, limit: 1, open: fakeSocket({ failOpen: true }).open, timeoutMs: 1000 }));
     expect(failed.message).toMatch(/Could not reach BAND's chat server/);
     const never = await rejectionOf(readChatHistory({ ...base, limit: 1, open: fakeSocket({ neverOpen: true }).open, timeoutMs: 20 }));
-    expect(never.message).toMatch(/timed out/);
+    expect(never.message).toBe("BAND's chat server timed out after 20 ms.");
+    expect((never as { kind?: string }).kind).toBe('timeout');
     const silent = fakeSocket({ script: { 5003: 'silent' } });
     const quiet = await rejectionOf(readChatHistory({ ...base, limit: 1, open: silent.open, timeoutMs: 20 }));
-    expect(quiet.message).toMatch(/timed out/);
+    expect(quiet.message).toBe("BAND's chat server timed out after 20 ms.");
     expect(silent.closed()).toBe(1);
   });
 

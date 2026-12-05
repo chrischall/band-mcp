@@ -1,21 +1,22 @@
 // Shared bits for the read tools: the `view` rungs, record normalization
-// (epoch ms → ISO, BAND inline markup → plain text), opaque paging cursors and
-// the calendar-date helpers.
+// (epoch ms → ISO, BAND inline markup → plain text) and opaque paging cursors.
 
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import {
   McpToolError,
   UNTRUSTED_CONTENT_RULE,
+  isRecord,
   projectOrRaw,
   resolveView,
   untrustedResult,
   viewParam,
+  type JsonRecord,
   type View,
 } from '@chrischall/mcp-utils';
 
 /** A BAND record as it arrives: an untyped JSON object. */
-export type Rec = Record<string, unknown>;
+export type Rec = JsonRecord;
 
 /** A BAND list answer: `items` plus `paging.next_params` for the next page. */
 export interface Paged {
@@ -124,12 +125,10 @@ function compactPhoto(p: Rec): Rec {
   return prune({ photo_no: p.photo_no, url: p.photo_url });
 }
 
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** An attachment kind's entries: the feed sends arrays, get_post objects keyed by id. */
 function entriesOf(v: unknown): Rec[] {
-  const list = Array.isArray(v) ? v : isRec(v) ? Object.values(v) : [];
-  return list.filter(isRec);
+  const list = Array.isArray(v) ? v : isRecord(v) ? Object.values(v) : [];
+  return list.filter(isRecord);
 }
 
 /**
@@ -138,7 +137,7 @@ function entriesOf(v: unknown): Rec[] {
  * download) and `photos` (number + URL) listed. Nothing attached → undefined.
  */
 export function compactAttachments(att: unknown): Rec | undefined {
-  if (!isRec(att)) return undefined;
+  if (!isRecord(att)) return undefined;
   const out: Rec = {};
   for (const [kind, v] of Object.entries(att)) {
     const entries = entriesOf(v);
@@ -183,18 +182,4 @@ export function pagingParams(cursor: string | undefined): Record<string, string>
 /** `paging.next_params` of a BAND list answer. */
 export function nextCursorOf(data: Pick<Paged, 'paging'> | null | undefined) {
   return encodeCursor(data?.paging?.next_params);
-}
-
-// ── dates ────────────────────────────────────────────────────────────────────
-
-/** The calendar date (YYYY-MM-DD) at `atMs` in `timeZone`. */
-export function localDate(atMs: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(atMs));
-}
-
-/** `date` (YYYY-MM-DD) plus `days`. */
-export function shiftDate(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }

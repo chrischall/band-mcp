@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { McpToolError } from '@chrischall/mcp-utils';
+import { McpToolError, isoDateInZone, shiftIsoDate } from '@chrischall/mcp-utils';
 import {
   compactAttachments,
   compactFile,
@@ -7,10 +7,8 @@ import {
   decodeCursor,
   encodeCursor,
   isoTime,
-  localDate,
   normalizeTimes,
   prune,
-  shiftDate,
   stripMarkup,
 } from '../src/tools/shared.js';
 
@@ -77,14 +75,16 @@ describe('cursor', () => {
   });
 });
 
+// The calendar-date behaviour band_list_events relies on, pinned against the
+// mcp-utils helpers it now uses.
 describe('dates', () => {
-  it('localDate is the calendar date in the zone', () => {
+  it('isoDateInZone is the calendar date in the zone', () => {
     const at = Date.UTC(2026, 10, 11, 3, 0); // 03:00Z = 22:00 previous day in New York
-    expect(localDate(at, 'America/New_York')).toBe('2026-11-10');
-    expect(localDate(at, 'UTC')).toBe('2026-11-11');
+    expect(isoDateInZone(new Date(at), 'America/New_York')).toBe('2026-11-10');
+    expect(isoDateInZone(new Date(at), 'UTC')).toBe('2026-11-11');
   });
-  it('shiftDate adds days across month/year ends', () => {
-    expect(shiftDate('2026-12-15', 60)).toBe('2027-02-13');
+  it('shiftIsoDate adds days across month/year ends', () => {
+    expect(shiftIsoDate('2026-12-15', 60)).toBe('2027-02-13');
   });
 });
 
