@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/chrischall/band-mcp/compare/v0.3.0...v0.3.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#15](https://github.com/chrischall/band-mcp/issues/15)) ([1cf620a](https://github.com/chrischall/band-mcp/commit/1cf620a38320a107ff4dc3ce6b68a32eb550f879))
+* **deps:** Bump the production-dependencies group with 2 updates ([#18](https://github.com/chrischall/band-mcp/issues/18)) ([eaf01b5](https://github.com/chrischall/band-mcp/commit/eaf01b51988908692f566ebc9527dc18c3041fd0))
+
 ## [0.3.0](https://github.com/chrischall/band-mcp/compare/v0.2.0...v0.3.0) (2026-12-03)
 
 
