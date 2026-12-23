@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.2](https://github.com/chrischall/band-mcp/compare/v0.3.1...v0.3.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#25](https://github.com/chrischall/band-mcp/issues/25)) ([d990f8f](https://github.com/chrischall/band-mcp/commit/d990f8f16bbe597c319e14687230e8a3f53709e6))
+* **deps:** Bump the production-dependencies group with 2 updates ([#27](https://github.com/chrischall/band-mcp/issues/27)) ([4deea51](https://github.com/chrischall/band-mcp/commit/4deea51b74bb60bd88cf67901799b62d1ed91599))
+
+
+### Documentation
+
+* **skills:** regenerate the context-groups and setup section(s) of SKILL.md ([#22](https://github.com/chrischall/band-mcp/issues/22)) ([9aaaaa8](https://github.com/chrischall/band-mcp/commit/9aaaaa8209d52ecf82067f95971485eaaef91f80))
+
 ## [0.3.1](https://github.com/chrischall/band-mcp/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
